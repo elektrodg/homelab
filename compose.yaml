@@ -1,0 +1,216 @@
+# Self-hosted omgeving - alle diensten in één compose-bestand.
+# Secrets staan in .env (niet in git). Image-versies zijn vastgepind.
+name: homelab
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+networks:
+  proxy:            # Traefik <-> alle publiek bereikbare diensten
+  backend:          # app <-> database <-> backup; geen internet, geen Traefik
+    internal: true
+  docker:           # Traefik/Dozzle <-> socket-proxy; geen internet
+    internal: true
+  egress:           # enkel de backup mag via hier naar externe opslag
+
+volumes:
+  pgdata:
+  kuma:
+  memos:
+  authelia:
+  letsencrypt:
+
+services:
+  # ---------- infrastructuur ----------
+  socket-proxy:
+    <<: *base
+    image: tecnativa/docker-socket-proxy:0.3.0
+    environment:
+      CONTAINERS: 1
+      INFO: 1
+      EVENTS: 1
+      POST: 0            # enkel lezen
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker]
+
+  traefik:
+    <<: *base
+    image: traefik:v3.2
+    command:
+      - --providers.docker.endpoint=tcp://socket-proxy:2375
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=proxy
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls.certresolver=le
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --accesslog=true
+      - --log.level=INFO
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - letsencrypt:/letsencrypt
+    networks: [proxy, docker]
+    depends_on: [socket-proxy]
+
+  authelia:
+    <<: *base
+    image: authelia/authelia:4.38
+    environment:
+      TZ: Europe/Brussels
+      DOMAIN: ${DOMAIN}
+      X_AUTHELIA_CONFIG_FILTERS: template
+      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET: ${AUTHELIA_JWT_SECRET}
+      AUTHELIA_SESSION_SECRET: ${AUTHELIA_SESSION_SECRET}
+      AUTHELIA_STORAGE_ENCRYPTION_KEY: ${AUTHELIA_STORAGE_KEY}
+    volumes:
+      - ./authelia/configuration.yml:/config/configuration.yml:ro
+      - ./authelia/users_database.yml:/config/users_database.yml
+      - authelia:/data
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.authelia.rule=Host(`auth.${DOMAIN}`)
+      - traefik.http.routers.authelia.entrypoints=websecure
+      - traefik.http.routers.authelia.middlewares=secure-headers@file
+      - traefik.http.services.authelia.loadbalancer.server.port=9091
+
+  # ---------- publieke diensten ----------
+  info:
+    <<: *base
+    image: nginxinc/nginx-unprivileged:1.27-alpine
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - ./info/html:/usr/share/nginx/html:ro
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.info.rule=Host(`info.${DOMAIN}`)
+      - traefik.http.routers.info.entrypoints=websecure
+      - traefik.http.routers.info.middlewares=secure-headers@file
+      - traefik.http.services.info.loadbalancer.server.port=8080
+
+  status:
+    <<: *base
+    image: louislam/uptime-kuma:1
+    volumes:
+      - kuma:/app/data
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.status.rule=Host(`status.${DOMAIN}`)
+      - traefik.http.routers.status.entrypoints=websecure
+      - traefik.http.routers.status.middlewares=authelia@file,secure-headers@file
+      - traefik.http.services.status.loadbalancer.server.port=3001
+
+  app:
+    <<: *base
+    image: ${APP_IMAGE}:${APP_TAG}
+    build: ./app
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+    networks: [proxy, backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.app.rule=Host(`deadlines.${DOMAIN}`)
+      - traefik.http.routers.app.entrypoints=websecure
+      - traefik.http.routers.app.middlewares=authelia@file,secure-headers@file
+      - traefik.http.services.app.loadbalancer.server.port=8000
+
+  memos:
+    <<: *base
+    image: neosmemo/memos:0.24
+    environment:
+      MEMOS_MODE: prod
+    volumes:
+      - memos:/var/opt/memos
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.memos.rule=Host(`notities.${DOMAIN}`)
+      - traefik.http.routers.memos.entrypoints=websecure
+      - traefik.http.routers.memos.middlewares=authelia@file,secure-headers@file
+      - traefik.http.services.memos.loadbalancer.server.port=5230
+
+  dozzle:
+    <<: *base
+    image: amir20/dozzle:v8
+    environment:
+      DOZZLE_REMOTE_HOST: tcp://socket-proxy:2375
+      DOZZLE_NO_ANALYTICS: "true"
+    networks: [proxy, docker]
+    depends_on: [socket-proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.logs.rule=Host(`logs.${DOMAIN}`)
+      - traefik.http.routers.logs.entrypoints=websecure
+      - traefik.http.routers.logs.middlewares=authelia@file,secure-headers@file
+      - traefik.http.services.logs.loadbalancer.server.port=8080
+
+  # ---------- data (niet publiek) ----------
+  postgres:
+    <<: *base
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backup:
+    <<: *base
+    build: ./backup
+    environment:
+      TZ: Europe/Brussels
+      BACKUP_TIME: "03:00"
+      DB_HOST: postgres
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD}
+      RESTIC_REPO_LOCAL: /repo-local
+      RESTIC_REPO_REMOTE: ${RESTIC_REPO_REMOTE:-}
+      B2_ACCOUNT_ID: ${B2_ACCOUNT_ID:-}
+      B2_ACCOUNT_KEY: ${B2_ACCOUNT_KEY:-}
+    volumes:
+      - /srv/backups/restic:/repo-local
+      - kuma:/data/kuma:ro
+      - memos:/data/memos:ro
+      - authelia:/data/authelia:ro
+      - ./authelia/users_database.yml:/data/authelia-users/users_database.yml:ro
+    networks: [backend, egress]
+    depends_on:
+      postgres:
+        condition: service_healthy

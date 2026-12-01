@@ -1,0 +1,6 @@
+.env
+authelia/users_database.yml
+ansible/inventory.ini
+vps/.env
+__pycache__/
+*.pyc
