@@ -43,7 +43,7 @@ services:
 
   traefik:
     <<: *base
-    image: traefik:v3.2
+    image: traefik:v3.6
     command:
       - --providers.docker.endpoint=tcp://socket-proxy:2375
       - --providers.docker.exposedbydefault=false
