@@ -1,0 +1,24 @@
+http:
+  middlewares:
+    # SSO: Traefik vraagt Authelia of de bezoeker is ingelogd
+    authelia:
+      forwardAuth:
+        address: http://authelia:9091/api/authz/forward-auth
+        trustForwardHeader: true
+        authResponseHeaders:
+          - Remote-User
+          - Remote-Groups
+          - Remote-Email
+          - Remote-Name
+    secure-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12

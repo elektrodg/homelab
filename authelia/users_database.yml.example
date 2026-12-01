@@ -1,0 +1,11 @@
+# Kopieer naar users_database.yml (staat in .gitignore).
+# Hash genereren:
+#   docker run --rm authelia/authelia:4.38 authelia crypto hash generate argon2 --password 'jouw-wachtwoord'
+users:
+  student:
+    disabled: false
+    displayname: "Student"
+    password: "$argon2id$VERVANG-DOOR-JE-HASH"
+    email: student@jouwdomein.be
+    groups:
+      - admins
