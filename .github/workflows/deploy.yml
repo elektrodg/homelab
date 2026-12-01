@@ -1,0 +1,66 @@
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose-bestand valideren
+        run: |
+          cp authelia/users_database.yml.example authelia/users_database.yml
+          docker compose --env-file .env.example config -q
+      - name: Python-syntax controleren
+        run: python3 -m py_compile app/app.py
+
+  build:
+    needs: validate
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Imagenaam in kleine letters
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/app" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./app
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Imagenaam in kleine letters
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/app" >> "$GITHUB_ENV"
+      - name: Verbinden met het Tailscale-netwerk
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: SSH voorbereiden
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Uitrollen
+        run: |
+          ssh deploy@${{ secrets.DEPLOY_HOST }} "set -e; cd /opt/homelab; git pull --ff-only;
+            sed -i 's|^APP_IMAGE=.*|APP_IMAGE=${IMAGE}|; s|^APP_TAG=.*|APP_TAG=${GITHUB_SHA}|' .env;
+            docker compose build backup; docker compose pull app;
+            docker compose up -d --remove-orphans; docker image prune -f"
