@@ -1,0 +1,6 @@
+worker_processes auto;
+events { worker_connections 1024; }
+stream {
+  server { listen 80;  proxy_pass ${HOME_TS_IP}:80; }
+  server { listen 443; proxy_pass ${HOME_TS_IP}:443; }
+}

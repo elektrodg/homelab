@@ -1,0 +1,12 @@
+# Draait op de VPS. Stuurt TCP 80/443 ongewijzigd door de Tailscale-tunnel naar de thuisserver.
+# TLS wordt dus thuis afgehandeld (Traefik); de VPS ziet het verkeer niet in clear.
+services:
+  edge:
+    image: nginx:1.27-alpine
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      HOME_TS_IP: ${HOME_TS_IP}
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/nginx.conf.template:ro
+    command: ["/bin/sh", "-c", "envsubst '$$HOME_TS_IP' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf && exec nginx -g 'daemon off;'"]

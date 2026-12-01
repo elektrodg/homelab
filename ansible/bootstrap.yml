@@ -1,0 +1,90 @@
+# Zet een verse Ubuntu Server 24.04 klaar voor deze repo.
+# Gebruik: ansible-playbook -i inventory.ini bootstrap.yml -K \
+#   -e repo_url=git@github.com:JOUW-GEBRUIKER/JOUW-REPO.git -e "deploy_pubkey='ssh-ed25519 AAAA... ci'"
+- name: Homelab voorbereiden
+  hosts: homelab
+  become: true
+  vars:
+    deploy_path: /opt/homelab
+  tasks:
+    - name: Basispakketten
+      ansible.builtin.apt:
+        name: [ca-certificates, curl, git, ufw, unattended-upgrades, smartmontools]
+        update_cache: true
+
+    - name: Docker-repository sleutel
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Docker-repository
+      ansible.builtin.apt_repository:
+        repo: "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+
+    - name: Docker installeren
+      ansible.builtin.apt:
+        name: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+        update_cache: true
+
+    - name: Docker start bij het opstarten
+      ansible.builtin.systemd: {name: docker, enabled: true, state: started}
+
+    - name: Deploy-gebruiker (met eigen SSH-sleutel voor GitHub)
+      ansible.builtin.user:
+        name: deploy
+        groups: docker
+        shell: /bin/bash
+        generate_ssh_key: true
+        ssh_key_type: ed25519
+
+    - name: Sleutel van de pipeline toelaten
+      ansible.posix.authorized_key:
+        user: deploy
+        key: "{{ deploy_pubkey }}"
+      when: deploy_pubkey is defined
+
+    - name: Firewall - SSH (met rate limit), HTTP en HTTPS
+      community.general.ufw: {rule: "{{ item.rule }}", port: "{{ item.port }}", proto: tcp}
+      loop:
+        - {rule: limit, port: "22"}
+        - {rule: allow, port: "80"}
+        - {rule: allow, port: "443"}
+
+    - name: Firewall aanzetten (standaard alles dicht)
+      community.general.ufw: {state: enabled, policy: deny, direction: incoming}
+
+    - name: Automatische beveiligingsupdates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Nooit in slaapstand
+      ansible.builtin.systemd: {name: "{{ item }}", masked: true}
+      loop: [sleep.target, suspend.target, hibernate.target, hybrid-sleep.target]
+
+    - name: Map voor lokale backups
+      ansible.builtin.file: {path: /srv/backups/restic, state: directory, mode: "0700"}
+
+    - name: Publieke sleutel van de deploy-gebruiker lezen
+      ansible.builtin.slurp: {src: /home/deploy/.ssh/id_ed25519.pub}
+      register: deploy_key
+
+    - name: Repository klonen
+      ansible.builtin.git:
+        repo: "{{ repo_url }}"
+        dest: "{{ deploy_path }}"
+        accept_hostkey: true
+      become_user: deploy
+      when: repo_url is defined
+      ignore_errors: true
+      register: clone
+
+    - name: Volgende stap
+      ansible.builtin.debug:
+        msg:
+          - "Voeg deze sleutel toe als read-only Deploy key in je GitHub-repo:"
+          - "{{ deploy_key.content | b64decode }}"
+          - "Kloon daarna (indien nodig): sudo -u deploy git clone {{ repo_url | default('<repo-url>') }} {{ deploy_path }}"
