@@ -106,3 +106,7 @@ scripts/            hulpscripts
 8. GitHub Actions-pipeline
 
 CI/CD getest op 2026-12-08.
+
+Firewall: SSH alleen via Tailscale en LAN.
+
+Firewall: SSH alleen via Tailscale en LAN.
