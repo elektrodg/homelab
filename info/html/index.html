@@ -3,32 +3,165 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hoe mijn homelab in elkaar zit</title>
+<title>Documentatie van mijn homelab</title>
 <style>
 :root{--bg:#e9eef0;--panel:#f7fafb;--ink:#13222b;--muted:#4b6270;--line:#13222b;--accent:#0f766e;--rule:#13222b26}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1a20;--panel:#16252d;--ink:#e3ecef;--muted:#9bb2bf;--line:#e3ecef;--accent:#4fd1c5;--rule:#e3ecef26}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,"Segoe UI",sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 system-ui,"Segoe UI",sans-serif}
 main{max-width:62rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
-h1,h2{font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;line-height:1.15;font-weight:600}
-h1{font-size:clamp(2rem,5vw,3.2rem);margin:0 0 .5rem;max-width:20ch}
-h2{font-size:1.6rem;margin:3rem 0 .75rem;padding-top:1rem;border-top:1px solid var(--rule)}
-p,li{max-width:68ch}.lead{color:var(--muted);font-size:1.15rem;max-width:60ch}
+.site{font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;font-size:clamp(2rem,5vw,3.2rem);line-height:1.1;font-weight:600;margin:0 0 .6rem;max-width:20ch}
+h1,h2{font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;font-weight:600;line-height:1.2}
+h1{font-size:2rem;margin:3.5rem 0 1rem;padding-top:1.25rem;border-top:2px solid var(--ink)}
+h2{font-size:1.5rem;margin:2.5rem 0 .5rem;padding-left:.75rem;border-left:4px solid var(--accent)}
+h3{font:600 .8rem/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:1.4rem 0 .4rem}
+p,li{max-width:68ch}ul,ol{padding-left:1.25rem}li{margin:.25rem 0}
+.lead{color:var(--muted);font-size:1.15rem;max-width:60ch}
 .diagram{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:1rem;margin:2rem 0;overflow-x:auto}
 .diagram svg{display:block;min-width:640px;width:100%;height:auto}
 svg text{fill:var(--ink);font:13px system-ui,sans-serif}svg .s{font-size:11px;fill:var(--muted)}
 svg .b{fill:var(--panel);stroke:var(--line);stroke-width:1.4}svg .a{fill:none;stroke:var(--line);stroke-width:1.4}
 svg .z{fill:none;stroke:var(--accent);stroke-width:1.4;stroke-dasharray:5 4}svg .t{fill:var(--accent);font-weight:600}
-.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:40rem;font-size:.95rem}
-th,td{text-align:left;padding:.6rem .75rem;border-bottom:1px solid var(--rule);vertical-align:top}
-th{font-weight:600;color:var(--muted)}code{font:.9em ui-monospace,Consolas,monospace;background:var(--rule);padding:.1em .35em;border-radius:3px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:38rem;font-size:.95rem}
+th,td{text-align:left;padding:.55rem .75rem;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--muted)}
+code{font:.88em ui-monospace,Consolas,monospace;background:var(--rule);padding:.1em .35em;border-radius:3px}
 a{color:var(--accent)}
 </style>
 </head>
 <body>
 <main>
-<h1>Hoe mijn homelab in elkaar zit</h1>
-<p class="lead">Eén mini-pc thuis draait alle diensten in Docker. Een kleine VPS is het enige publieke aanspreekpunt en stuurt het verkeer door een tunnel naar huis. Thuis staat geen enkele poort open.</p>
+<p class="site">Documentatie van mijn homelab</p>
+<p class="lead">Dit is de uitleg bij mijn projectopdracht DevOps. Alle diensten draaien in Docker op een HP EliteDesk bij mij thuis. Een kleine VPS maakt ze publiek bereikbaar, en alle code staat in één Git-repository.</p>
+
+<div class="wrap"><table>
+<tr><th>Adres</th><th>Dienst</th><th>Login</th></tr>
+<tr><td><span data-d="info">info</span></td><td>Deze pagina</td><td>nee</td></tr>
+<tr><td><span data-d="auth">auth</span></td><td>Authelia (inloggen)</td><td>-</td></tr>
+<tr><td><span data-d="deadlines">deadlines</span></td><td>Deadlines, mijn eigen app</td><td>ja</td></tr>
+<tr><td><span data-d="notities">notities</span></td><td>Memos</td><td>ja</td></tr>
+<tr><td><span data-d="status">status</span></td><td>Uptime Kuma</td><td>ja</td></tr>
+<tr><td><span data-d="logs">logs</span></td><td>Dozzle</td><td>ja + 2FA</td></tr>
+</table></div>
+
+<h1>Diensten</h1>
+
+<h2>Traefik</h2>
+<h3>algemeen doel</h3>
+<p>Traefik is een reverse proxy. Hij neemt al het webverkeer aan en stuurt het door naar de juiste container, op basis van de hostnaam (bijvoorbeeld <code>deadlines.lab.m4tr1x.dev</code>). Hij regelt ook de HTTPS-certificaten.</p>
+<h3>motivatie</h3>
+<p>Ik heb één server met meerdere diensten, dus ik heb iets nodig dat het verkeer verdeelt. Ik koos voor Traefik en niet voor Nginx Proxy Manager, omdat Traefik zijn routes uit labels in <code>compose.yaml</code> leest. Als ik een dienst toevoeg, staat de routing meteen in dezelfde file en dus in Git. Ik hoef niets aan te klikken in een webinterface, en dat past bij de eis dat alles reproduceerbaar moet zijn.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>Traefik leest de containers via de Docker-provider, maar niet rechtstreeks via de Docker-socket. Hij gaat via de socket-proxy (zie verder). Met <code>exposedbydefault=false</code> wordt alleen een container met het label <code>traefik.enable=true</code> publiek gemaakt.</li>
+<li>Poort 80 stuurt altijd door naar 443. De certificaten komen van Let's Encrypt via de HTTP-challenge en worden bewaard in het volume <code>letsencrypt</code>. Dat werkt omdat de VPS poort 80 doorgeeft naar Traefik.</li>
+<li>De middlewares (login via Authelia, beveiligingsheaders, minimum TLS 1.2) staan in <code>traefik/dynamic/middlewares.yml</code>. Elke dienst verwijst er met een label naar, zodat de instellingen maar op één plaats staan.</li>
+<li>Ik gebruik versie <code>v3.6</code>. Met <code>v3.2</code> kon Traefik mijn containers niet meer lezen, omdat de nieuwe Docker (versie 29) de oude API-versie weigert die Traefik toen gebruikte.</li>
+</ul>
+
+<h2>Authelia</h2>
+<h3>algemeen doel</h3>
+<p>Authelia is een loginportaal met single sign-on. Je logt één keer in en daarna kom je bij alle beveiligde diensten, eventueel met een tweede stap (een code uit een authenticator-app).</p>
+<h3>motivatie</h3>
+<p>Anders moet elke dienst zijn eigen gebruikers en wachtwoorden beheren, en sommige hebben zelfs geen login. Ik wilde één plek waar ik de toegang regel. Authentik of Keycloak zijn bekender en kunnen meer, maar ze zijn zwaar: meerdere containers en een eigen database. Voor een paar gebruikers is Authelia met één container genoeg.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>Traefik vraagt via de middleware <code>authelia</code> (forward-auth) bij elk verzoek aan Authelia of de bezoeker is ingelogd. Zo niet, dan stuurt hij hem door naar <code>auth.&lt;domein&gt;</code>.</li>
+<li>In <code>configuration.yml</code> vult een template-filter het domein in uit de omgeving, zodat dezelfde config bij elk domein werkt. De geheimen (JWT, sessie, opslagsleutel) komen uit <code>.env</code>.</li>
+<li>De gebruikers staan in <code>users_database.yml</code> met een argon2-hash. Dat bestand staat niet in Git.</li>
+<li>De standaardregel is weigeren. Alle diensten vragen één factor, maar <code>logs</code> vraagt twee factoren, omdat logs gevoelige informatie kunnen bevatten.</li>
+<li>De sessiecookie hoort bij het subdomein <code>lab.m4tr1x.dev</code>. Daardoor werkt de single sign-on voor al mijn diensten, en blijft mijn gewone homepage buiten schot.</li>
+</ul>
+
+<h2>Infopagina (nginx)</h2>
+<h3>algemeen doel</h3>
+<p>Deze pagina is een statische website die de setup uitlegt. Ze wordt geserveerd door nginx.</p>
+<h3>motivatie</h3>
+<p>De opdracht vraagt een statische pagina met uitleg. Ik laat haar bewust zonder login, zodat iedereen die mijn werk wil nakijken er zonder account bij kan. Ik schreef gewone HTML en gebruik geen generator voor statische sites, want zo is er geen build-stap nodig. Een <code>git pull</code> op de server is genoeg om de pagina bij te werken.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>Het image is <code>nginx-unprivileged</code>, dat zonder root draait en op poort 8080 luistert. De container is <code>read_only</code> met een tijdelijke <code>/tmp</code>, en de bestanden komen als alleen-lezen bind mount uit <code>info/html</code>.</li>
+<li>Het is de enige dienst zonder de login-middleware. Wil ik dat veranderen, dan haal ik gewoon één label weg of voeg ik het toe.</li>
+<li>De adressen in de tabel bovenaan worden door een klein stukje JavaScript ingevuld op basis van het adres waarop de pagina is geladen.</li>
+</ul>
+
+<h2>Deadlines en PostgreSQL</h2>
+<h3>algemeen doel</h3>
+<p>Deadlines is een kleine webapp die ik zelf in Python (Flask) schreef. Je voegt een opdracht toe met vak en datum, vinkt ze af en verwijdert ze. De lijst staat gesorteerd op datum en een deadline die voorbij is krijgt een andere kleur. De gegevens staan in een PostgreSQL-database.</p>
+<h3>motivatie</h3>
+<p>Ik heb meerdere vakken met elk hun eigen opdrachten en deadlines, en die zitten verspreid. Ik wil ze op één plek zien. Een kant-en-klare to-do-app had ook gekund, maar de opdracht vraagt een eigen applicatie, en zo toon ik de hele keten: eigen code, een image, automatische uitrol en een database die niet publiek is.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>De app draait met gunicorn in een container onder een gewone gebruiker (geen root). Bij het opstarten maakt hij de tabel zelf aan als ze nog niet bestaat, dus er is geen aparte migratiestap nodig.</li>
+<li>De gebruikersnaam haalt de app uit de header <code>Remote-User</code> die Authelia meestuurt. Dat is veilig omdat de app alleen via Traefik bereikbaar is.</li>
+<li>Het pad <code>/health</code> doet een <code>SELECT 1</code>, dus de healthcheck controleert ook meteen de database.</li>
+<li>PostgreSQL zit alleen op het netwerk <code>backend</code>. Dat is een intern Docker-netwerk zonder internet en zonder Traefik, dus de database is niet publiek. De app zit op <code>proxy</code> en <code>backend</code>. De database-gegevens komen uit <code>.env</code>, en de app wacht met starten tot de database gezond is.</li>
+<li>De CI-pipeline bouwt het image met de commit-hash als tag. In <code>compose.yaml</code> staat <code>APP_IMAGE:APP_TAG</code>, zodat een uitrol altijd één exacte versie is.</li>
+</ul>
+
+<h2>Memos</h2>
+<h3>algemeen doel</h3>
+<p>Memos is een simpele notitie-app. Je schrijft korte notities in Markdown, voegt tags toe en zoekt erin.</p>
+<h3>motivatie</h3>
+<p>Ik wil korte notities uit de les op mijn laptop en mijn gsm kunnen terugvinden, en ik wil dat de gegevens op mijn eigen server staan. Nextcloud of Outline kunnen veel meer, maar dat heb ik niet nodig voor alleen notities en ze zijn veel zwaarder. Memos is één container met een SQLite-bestand.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>Image <code>neosmemo/memos:0.24</code>, poort 5230, de gegevens staan in het volume <code>memos</code>. Dat volume zit in de nachtelijke backup.</li>
+<li>Memos heeft een eigen login, maar staat ook achter Authelia. Je logt dus twee keer in. Dat accepteer ik, want zo is de dienst nooit onbeveiligd bereikbaar.</li>
+</ul>
+
+<h2>Uptime Kuma</h2>
+<h3>algemeen doel</h3>
+<p>Uptime Kuma controleert op vaste tijden of mijn diensten bereikbaar zijn, toont de geschiedenis en kan een melding sturen als er iets uitvalt.</p>
+<h3>motivatie</h3>
+<p>Er zitten meerdere schakels tussen een bezoeker en mijn app: DNS, de VPS, de tunnel en de thuisserver. Ik wil zelf horen dat er iets stuk is, en niet pas als iemand het me zegt. Prometheus met Grafana kan meer, maar vraagt meer werk om op te zetten. Uptime Kuma is voor dit doel snel klaar en past bij de grootte van mijn setup. Metrics zijn iets voor later.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>De gegevens staan in het volume <code>kuma</code> en zitten dus ook in de backup.</li>
+<li>Ik gebruik twee soorten monitors: interne (bijvoorbeeld <code>http://app:8000/health</code>, bereikbaar via het netwerk <code>proxy</code>) om te zien of de container draait, en externe op de publieke adressen om ook DNS, tunnel en certificaat mee te testen.</li>
+<li>De dienst staat achter Authelia, net als de meeste andere.</li>
+</ul>
+
+<h2>Dozzle</h2>
+<h3>algemeen doel</h3>
+<p>Dozzle is een webpagina waarop je de logs van je containers live kunt bekijken.</p>
+<h3>motivatie</h3>
+<p>Tijdens het opzetten moest ik vaak in de logs kijken, bijvoorbeeld bij certificaatfouten en bij een container die bleef herstarten. Met Dozzle kan dat in de browser, zonder SSH. Ik koos het boven een volledige logstack zoals Loki met Grafana, omdat Dozzle niets zelf opslaat. Het toont gewoon wat Docker al bijhoudt.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>Dozzle gebruikt <code>DOZZLE_REMOTE_HOST</code> en praat dus met de socket-proxy in plaats van rechtstreeks met de Docker-socket.</li>
+<li>De container zit op het interne netwerk <code>docker</code> (naar de proxy) en op <code>proxy</code> (naar Traefik).</li>
+<li>Omdat logs gevoelige gegevens kunnen bevatten, eist Authelia hier twee factoren. Ik zette ook de analytics van Dozzle uit.</li>
+</ul>
+
+<h2>Docker-socket-proxy</h2>
+<h3>algemeen doel</h3>
+<p>De socket-proxy staat tussen de Docker-API en de diensten die er gegevens uit nodig hebben. Hij laat alleen bepaalde leesopdrachten door.</p>
+<h3>motivatie</h3>
+<p>Wie de Docker-socket heeft, heeft in feite root op de server. Traefik is van buitenaf bereikbaar, dus als daar een lek in zit, wil ik niet dat het daar blijft eindigen. Met de proxy krijgen Traefik en Dozzle alleen te zien wat ze nodig hebben, en kunnen ze niets starten, stoppen of aanmaken.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>Image <code>tecnativa/docker-socket-proxy</code> met <code>CONTAINERS=1</code>, <code>INFO=1</code>, <code>EVENTS=1</code> en <code>POST=0</code>. Schrijfopdrachten worden dus geweigerd.</li>
+<li>De socket zit alleen-lezen in de container. De proxy hangt aan het interne netwerk <code>docker</code>, zonder internet en zonder open poorten.</li>
+</ul>
+
+<h2>Backup (restic)</h2>
+<h3>algemeen doel</h3>
+<p>Elke nacht om 03:00 maakt deze container een kopie van de database en van de belangrijke volumes (Authelia, Memos, Uptime Kuma en de gebruikersbestanden). Alles gaat versleuteld naar een restic-repository.</p>
+<h3>motivatie</h3>
+<p>Alles op één thuisserver betekent dat een kapotte schijf alles tegelijk kan wegnemen. Een backup die ik nooit getest heb, vertrouw ik niet. Ik koos restic omdat het standaard versleutelt, dubbele gegevens vermijdt en zelf oude versies opruimt. Dat is veel minder werk dan zelf een script met tar en rsync te beheren.</p>
+<h3>technische opmerkingen</h3>
+<ul>
+<li>Ik bouw het image zelf (<code>backup/Dockerfile</code>: Alpine met restic en de PostgreSQL-client), zodat <code>pg_dump</code> en restic in één container zitten. Een kleine lus in <code>entrypoint.sh</code> start elke nacht <code>backup.sh</code>.</li>
+<li>De dump gaat via <code>pg_dump | gzip</code> naar restic. De bewaartermijn is 7 dagelijkse, 4 wekelijkse en 6 maandelijkse versies, en <code>forget --prune</code> ruimt de rest op.</li>
+<li>De kopie komt in een lokale repository op de server (<code>/srv/backups/restic</code>). Is <code>RESTIC_REPO_REMOTE</code> ingesteld (bijvoorbeeld Backblaze B2), dan gaat dezelfde backup ook naar die externe plaats.</li>
+<li>De volumes zitten alleen-lezen in de container. De container zit op <code>backend</code> (voor de database) en op <code>egress</code> (voor externe opslag). Het wachtwoord van restic bewaar ik ook buiten de server.</li>
+<li>Met <code>restore-test.sh</code> herstel ik de laatste backup en laad ik de dump in een testdatabase. Ik tel daar de rijen en verwijder de testdatabase weer. Zo bewijs ik dat een herstel werkt. Een beperking is dat de SQLite-bestanden van Memos en Uptime Kuma live gekopieerd worden.</li>
+</ul>
+
+<h1>Deployment</h1>
+
+<p>Alles draait met Docker Compose op een HP EliteDesk met Ubuntu Server bij mij thuis. Op die server staat geen enkele poort open naar het internet. Een kleine VPS (Hetzner) is het enige publieke adres. Het wildcard-DNS-record <code>*.lab.m4tr1x.dev</code> wijst naar die VPS (zonder proxy van de DNS-provider). Zo blijft mijn hoofddomein, met de homepage, volledig ongemoeid.</p>
 
 <div class="diagram">
 <svg viewBox="0 0 780 370" role="img" aria-label="Schema van de diensten en netwerken">
@@ -46,7 +179,7 @@ a{color:var(--accent)}
 <rect class="z" x="448" y="44" width="150" height="238" rx="6"/><text class="s" x="458" y="60">netwerk: proxy</text>
 <g><rect class="b" x="462" y="70" width="122" height="32" rx="5"/><text x="523" y="91" text-anchor="middle">info</text>
 <rect class="b" x="462" y="110" width="122" height="32" rx="5"/><text x="523" y="131" text-anchor="middle">status</text>
-<rect class="b" x="462" y="150" width="122" height="32" rx="5"/><text x="523" y="171" text-anchor="middle">deadlines (eigen app)</text>
+<rect class="b" x="462" y="150" width="122" height="32" rx="5"/><text x="523" y="171" text-anchor="middle">deadlines</text>
 <rect class="b" x="462" y="190" width="122" height="32" rx="5"/><text x="523" y="211" text-anchor="middle">notities</text>
 <rect class="b" x="462" y="230" width="122" height="32" rx="5"/><text x="523" y="251" text-anchor="middle">logs</text></g>
 <path class="a" d="M420 187H446" marker-end="url(#p)"/>
@@ -60,28 +193,25 @@ a{color:var(--accent)}
 </svg>
 </div>
 
-<h2>Diensten en waarom ze er zijn</h2>
-<div class="wrap"><table>
-<tr><th>Adres</th><th>Dienst</th><th>Waarom</th><th>Login</th></tr>
-<tr><td><span data-d="info">info</span></td><td>Deze pagina (nginx)</td><td>Legt de setup uit voor wie ze wil nakijken. Bewust zonder login.</td><td>nee</td></tr>
-<tr><td><span data-d="deadlines">deadlines</span></td><td>Eigen app (Flask + PostgreSQL)</td><td>Ik hou er mijn deadlines per vak in bij. Zelf geschreven; de database is niet publiek.</td><td>ja</td></tr>
-<tr><td><span data-d="notities">notities</span></td><td>Memos</td><td>Snelle notities tijdens de les, op al mijn toestellen.</td><td>ja</td></tr>
-<tr><td><span data-d="status">status</span></td><td>Uptime Kuma</td><td>Toont of alle andere diensten draaien en waarschuwt me als er iets uitvalt.</td><td>ja</td></tr>
-<tr><td><span data-d="logs">logs</span></td><td>Dozzle</td><td>Containerlogs bekijken zonder SSH, handig bij het debuggen.</td><td>ja + 2FA</td></tr>
-<tr><td><span data-d="auth">auth</span></td><td>Authelia</td><td>Eén login voor alles (single sign-on). Traefik vraagt Authelia bij elk verzoek of je mag binnen.</td><td>-</td></tr>
-</table></div>
+<p>Op de VPS draait een nginx-container met de <code>stream</code>-module (<code>vps/compose.yaml</code>). Die geeft TCP-verkeer op poort 80 en 443 ongewijzigd door een Tailscale-tunnel naar Traefik op de thuisserver. Het TLS-certificaat wordt dus thuis afgehandeld en de VPS ziet de inhoud van het verkeer niet. In Docker zijn de netwerken gescheiden: <code>proxy</code> voor alles wat Traefik bereikt, <code>backend</code> (intern) voor app, database en backup, <code>docker</code> (intern) voor de socket-proxy, en <code>egress</code> voor de backup naar buiten.</p>
 
-<h2>Netwerken en toegang</h2>
-<p>Alleen de VPS is publiek en laat enkel poort 80 en 443 door. Hij stuurt het verkeer ongewijzigd door een Tailscale-tunnel naar Traefik thuis, dus het TLS-certificaat (Let's Encrypt) wordt op de thuisserver beheerd. Docker-netwerken scheiden de rollen: <code>proxy</code> voor wat Traefik bereikt, <code>backend</code> voor app, database en backup zonder internet, en <code>docker</code> voor de socket-proxy, zodat Traefik nooit rechtstreeks de Docker-socket krijgt.</p>
+<p>Om het zelf na te bouwen volg je deze stappen. De volledige uitleg staat in de <code>README.md</code> van de repository.</p>
+<ol>
+<li>Installeer Ubuntu Server en zet SSH aan. Kloon de repository en draai op de server het Ansible-playbook: <code>sudo ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yml -e repo_url=&lt;repo&gt; -e "deploy_pubkey='&lt;sleutel&gt;'"</code>. Dat installeert Docker, zet de firewall (ufw) en automatische beveiligingsupdates aan, maakt de gebruiker <code>deploy</code> en zet de repo in <code>/opt/homelab</code>.</li>
+<li>Installeer Tailscale op de thuisserver en op de VPS en log op beide in met hetzelfde account. Noteer het Tailscale-IP van de thuisserver.</li>
+<li>Zet op de VPS Docker, zet in <code>vps/.env</code> het Tailscale-IP als <code>HOME_TS_IP</code> en start de doorstuurder met <code>docker compose up -d</code>.</li>
+<li>Maak het DNS-record <code>*.lab</code> (type A) naar het publieke IP van de VPS.</li>
+<li>Draai op de thuisserver als <code>deploy</code> in <code>/opt/homelab</code> het script <code>scripts/gen-secrets.sh</code> en vul in <code>.env</code> het domein, een e-mailadres voor Let's Encrypt en de naam van het app-image in. Maak met <code>authelia crypto hash generate argon2</code> een wachtwoord-hash en zet die in <code>authelia/users_database.yml</code>.</li>
+<li>Start alles met <code>docker compose up -d --build</code>. Traefik vraagt de certificaten zelf aan.</li>
+</ol>
 
-<h2>Backups</h2>
-<p>Elke nacht om 03:00 maakt de backup-container een dump van de database en kopieert die samen met de volumes (Authelia, notities, status) via restic naar een lokale repository en naar externe opslag. Restic versleutelt alles en bewaart 7 dagelijkse, 4 wekelijkse en 6 maandelijkse versies. Met <code>restore-test.sh</code> herstel ik de laatste backup en zet ik de dump terug in een testdatabase om te bewijzen dat het werkt.</p>
+<p>Daarna doet een GitHub Actions-pipeline (<code>.github/workflows/deploy.yml</code>) het werk bij elke push naar <code>main</code>. Eerst controleert ze het compose-bestand en de Python-code. Dan bouwt ze het app-image en publiceert het op GitHub Container Registry, met de commit-hash als tag. Ten slotte verbindt de runner zich met mijn Tailscale-netwerk (via een OAuth-client met de tag <code>tag:ci</code>), logt in als <code>deploy</code> via SSH, doet een <code>git pull</code> en zet de nieuwe tag in <code>.env</code>. Daarna haalt ze het image op en start de nieuwe versie met <code>docker compose up -d</code>. De server hoeft daarvoor geen poort te openen, en alle geheimen (Tailscale, SSH-sleutel) staan in GitHub Secrets en niet in de code.</p>
 
-<h2>Deployment</h2>
-<p>Alles staat in één Git-repository. Een push naar <code>main</code> start een GitHub Actions-pipeline: configuratie valideren, de app bouwen en als image publiceren, en via Tailscale op de server <code>git pull</code> en <code>docker compose up -d</code> uitvoeren. De server zelf wordt opgezet met een Ansible-playbook, zodat ik hem opnieuw kan opbouwen. Secrets staan in <code>.env</code> op de server en in GitHub Secrets, nooit in de repository.</p>
+<p>Voor de veiligheid staan alle geheimen in <code>.env</code> (niet in Git), zijn alle images vastgepind op een versie, draaien de containers met <code>no-new-privileges</code> en is alleen poort 80 en 443 open op de VPS. De nachtelijke backup en de test om te herstellen staan bij de dienst Backup hierboven.</p>
+
 </main>
 <script>
-var base=location.hostname.split('.').slice(1).join('.')||'jouwdomein.be';
+var base=location.hostname.split('.').slice(1).join('.')||'lab.m4tr1x.dev';
 document.querySelectorAll('[data-d]').forEach(function(e){e.textContent=e.dataset.d+'.'+base;});
 </script>
 </body>
