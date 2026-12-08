@@ -104,3 +104,5 @@ scripts/            hulpscripts
 6. Ansible-bootstrap
 7. VPS-edge
 8. GitHub Actions-pipeline
+
+CI/CD getest op 2026-12-08.
