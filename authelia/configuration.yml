@@ -23,6 +23,9 @@ access_control:
   default_policy: deny
   rules:
     - domain: 'logs.{{ env "DOMAIN" }}'
+      policy: one_factor
+      subject: 'group:docenten'
+    - domain: 'logs.{{ env "DOMAIN" }}'
       policy: two_factor
     - domain: '*.{{ env "DOMAIN" }}'
       policy: one_factor
